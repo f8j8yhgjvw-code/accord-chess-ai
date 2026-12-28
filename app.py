@@ -81,9 +81,49 @@ def resolve():
     except (ValueError,TypeError,AttributeError,KeyError):
         return jsonify(error='Проверьте историю партии'),400
 
+MATE_LESSONS = [
+    ("Ловушка Каро-Канн", "Белые", "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7 Qe2 Ngf6 Nd6#", "Конь ставит мат; пешка e7 связана ферзём. Защита: 5...Ndf6."),
+    ("Мат Легаля", "Белые", "e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5 Bxd1 Bxf7+ Ke7 Nd5#", "Жертва ферзя, затем мат лёгкими фигурами. Чёрные могут не брать ферзя."),
+    ("Ловушка Блэкберна", "Чёрные", "e4 e5 Nf3 Nc6 Bc4 Nd4 Nxe5 Qg5 Nxf7 Qxg2 Rf1 Qxe4+ Be2 Nf3#", "Спёртый мат конём. Ранний Nd4 рискован: белые могут сыграть Nxd4."),
+    ("Гамбит Стаффорда", "Чёрные", "e4 e5 Nf3 Nf6 Nxe5 Nc6 Nxc6 dxc6 d3 Bc5 Bg5 Nxe4 Bxd8 Bxf2+ Ke2 Bg4#", "Жертва ферзя и мат слоном. Гамбит рискован против точной защиты."),
+    ("Ловушка Кинингера", "Чёрные", "d4 Nf6 c4 e5 dxe5 Ng4 Bf4 Nc6 Nf3 Bb4+ Nbd2 Qe7 a3 Ngxe5 axb4 Nd3#", "Спёртый мат конём в будапештском гамбите. Белые не обязаны брать слона."),
+    ("Удочка", "Чёрные", "e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Ng4 h3 h5 hxg4 hxg4 Ne1 Qh4 f3 g3 d4 Qh2#", "Открытие линии h для ферзя и ладьи. Белые могут отказаться от взятия коня."),
+]
+
+@app.get('/mate-lessons')
+def mate_lessons():
+    result=[]
+    for name,color,sequence,note in MATE_LESSONS:
+        board=chess.Board()
+        frames=[{'fen':board.fen(),'san':'','uci':''}]
+        for token in sequence.split():
+            move=board.parse_san(token)
+            san=board.san(move)
+            board.push(move)
+            frames.append({'fen':board.fen(),'san':san,'uci':move.uci()})
+        if not board.is_checkmate():
+            return jsonify(error='Invalid lesson: '+name),500
+        result.append({'name':name,'color':color,'note':note,'frames':frames})
+    return jsonify(lessons=result)
+
+@app.get('/study')
+def study():
+    return """<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Быстрые маты — ACCORD Chess AI</title>
+<style>body{font:18px system-ui;max-width:560px;margin:20px auto;padding:16px}select,button{font:inherit;padding:12px;max-width:100%;margin:5px 0}#board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1}#board span{display:grid;place-items:center;aspect-ratio:1;font-size:clamp(22px,8vw,48px);line-height:1}.light{background:#f0d9b5}.dark{background:#b58863}.white{color:white;text-shadow:0 0 2px black,0 0 2px black}.black{color:#161616}#movesline{overflow-wrap:anywhere}</style>
+<a href="/">← Главная</a><h1>Быстрые маты</h1><p>Учебные варианты из начальной позиции. Мат возможен только при указанных ответах соперника. Не используйте подсказки в рейтинговых партиях.</p>
+<select id="lesson" aria-label="Комбинация"></select><p id="note"></p><div id="board" aria-label="Учебная доска"></div><p id="status"></p><button id="prev">Назад</button> <button id="next">Следующий ход</button> <button id="restart">Сначала</button><p id="movesline"></p>
+<script>
+const el=id=>document.getElementById(id);
+let lessons=[],i=0;
+const glyph={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟',k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+function draw(){const l=lessons[Number(el('lesson').value)];if(!l)return;const frame=l.frames[i];const cells=[];for(const c of frame.fen.split(' ')[0]){if(c==='/')continue;if(c>='1'&&c<='8'){for(let n=0;n<Number(c);n++)cells.push('');}else cells.push(c);}el('board').replaceChildren();cells.forEach((c,j)=>{const a=document.createElement('span');a.className=((Math.floor(j/8)+j%8)%2?'dark':'light')+' '+(c&&c===c.toUpperCase()?'white':'black');a.textContent=glyph[c]||'';el('board').append(a);});el('note').textContent=l.color+'. '+l.note;el('status').textContent=i===l.frames.length-1?'Мат!':i===0?'Начальная позиция':(Math.ceil(i/2)+(i%2?'. ':'... ')+frame.san+' ('+frame.uci+')');el('prev').disabled=i===0;el('next').disabled=i===l.frames.length-1;el('movesline').textContent=l.frames.slice(1,i+1).map((f,j)=>(j%2?'':(Math.floor(j/2)+1)+'. ')+f.san).join(' ');}
+el('lesson').onchange=()=>{i=0;draw();};el('prev').onclick=()=>{if(i>0)i--;draw();};el('next').onclick=()=>{if(i<lessons[Number(el('lesson').value)].frames.length-1)i++;draw();};el('restart').onclick=()=>{i=0;draw();};
+fetch('/mate-lessons').then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error);lessons=d.lessons;lessons.forEach((l,j)=>{const a=document.createElement('option');a.value=j;a.textContent=l.name+' — мат на '+Math.ceil((l.frames.length-1)/2)+'-м ходу';el('lesson').append(a);});draw();}).catch(e=>{el('status').textContent='Ошибка учебных вариантов: '+e.message;el('next').disabled=true;el('prev').disabled=true;});
+</script></html>"""
+
 @app.get('/')
 def home():
-    return """<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ACCORD Chess AI</title><style>body{font:18px system-ui;max-width:600px;margin:30px auto;padding:16px}input,button{font:inherit;padding:12px;margin:5px 0;width:100%;box-sizing:border-box}pre{white-space:pre-wrap}</style><h1>ACCORD Chess AI</h1><p>Тренировочный анализ Stockfish 2.5. Введите все ходы партии в формате e2e4 e7e5.</p><input id="moves" placeholder="e2e4 e7e5"><p>Только для тренировок, где помощь разрешена. Произносите координаты: «джи один эф три», «би семь би шесть». Допустимые клетки: A1–H8.</p><label for="lang">Язык диктовки</label><select id="lang" style="font:inherit;width:100%;padding:10px"><option value="ru-RU">Русский</option><option value="en-US">English</option></select><button id="voice">🎙 Диктовать ход</button><input id="pending" placeholder="Распознанный ход"><button id="add">Подтвердить ход</button><button id="undo">Отменить последний ход</button><button id="go">Рассчитать ход</button><button id="reset">Новая партия</button><pre id="out"></pre><script>
+    return """<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ACCORD Chess AI</title><style>body{font:18px system-ui;max-width:600px;margin:30px auto;padding:16px}input,button{font:inherit;padding:12px;margin:5px 0;width:100%;box-sizing:border-box}pre{white-space:pre-wrap}</style><h1>ACCORD Chess AI</h1><p>Тренировочный анализ Stockfish 2.6. Введите все ходы партии в формате e2e4 e7e5.</p><p><a href="/study">♟ Учебник быстрых матов — 6 комбинаций</a></p><input id="moves" placeholder="e2e4 e7e5"><p>Только для тренировок, где помощь разрешена. Произносите координаты: «джи один эф три», «би семь би шесть». Допустимые клетки: A1–H8.</p><label for="lang">Язык диктовки</label><select id="lang" style="font:inherit;width:100%;padding:10px"><option value="ru-RU">Русский</option><option value="en-US">English</option></select><button id="voice">🎙 Диктовать ход</button><input id="pending" placeholder="Распознанный ход"><button id="add">Подтвердить ход</button><button id="undo">Отменить последний ход</button><button id="go">Рассчитать ход</button><button id="reset">Новая партия</button><pre id="out"></pre><script>
 const m=document.getElementById('moves'),o=document.getElementById('out'),g=document.getElementById('go');
 m.value=localStorage.getItem('moves')||'';
 const p=document.getElementById('pending'),v=document.getElementById('voice');
