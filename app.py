@@ -69,18 +69,38 @@ def resolve():
 
 @app.get('/')
 def home():
-    return """<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ACCORD Chess AI</title><style>body{font:18px system-ui;max-width:600px;margin:30px auto;padding:16px}input,button{font:inherit;padding:12px;margin:5px 0;width:100%;box-sizing:border-box}pre{white-space:pre-wrap}</style><h1>ACCORD Chess AI</h1><p>Тренировочный анализ Stockfish 2.3. Введите все ходы партии в формате e2e4 e7e5.</p><input id="moves" placeholder="e2e4 e7e5"><p>Только для тренировок, где помощь разрешена. Произнесите «Е два Е четыре» или «Европа два Европа четыре».</p><button id="voice">🎙 Диктовать ход</button><input id="pending" placeholder="Распознанный ход"><button id="add">Подтвердить ход</button><button id="undo">Отменить последний ход</button><button id="go">Рассчитать ход</button><button id="reset">Новая партия</button><pre id="out"></pre><script>
+    return """<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ACCORD Chess AI</title><style>body{font:18px system-ui;max-width:600px;margin:30px auto;padding:16px}input,button{font:inherit;padding:12px;margin:5px 0;width:100%;box-sizing:border-box}pre{white-space:pre-wrap}</style><h1>ACCORD Chess AI</h1><p>Тренировочный анализ Stockfish 2.4. Введите все ходы партии в формате e2e4 e7e5.</p><input id="moves" placeholder="e2e4 e7e5"><p>Только для тренировок, где помощь разрешена. Произносите координаты: «джи один эф три», «би семь би шесть». Допустимые клетки: A1–H8.</p><label for="lang">Язык диктовки</label><select id="lang" style="font:inherit;width:100%;padding:10px"><option value="ru-RU">Русский</option><option value="en-US">English</option></select><button id="voice">🎙 Диктовать ход</button><input id="pending" placeholder="Распознанный ход"><button id="add">Подтвердить ход</button><button id="undo">Отменить последний ход</button><button id="go">Рассчитать ход</button><button id="reset">Новая партия</button><pre id="out"></pre><script>
 const m=document.getElementById('moves'),o=document.getElementById('out'),g=document.getElementById('go');
 m.value=localStorage.getItem('moves')||'';
 const p=document.getElementById('pending'),v=document.getElementById('voice');
-const letters={'а':'a','эй':'a','б':'b','бэ':'b','би':'b','с':'c','цэ':'c','си':'c','д':'d','дэ':'d','ди':'d','е':'e','э':'e','и':'e','ф':'f','эф':'f','г':'g','гэ':'g','джи':'g','аш':'h','эйч':'h','х':'h'};
-Object.assign(letters,{'анна':'a','борис':'b','центр':'c','дмитрий':'d','европа':'e','фёдор':'f','федор':'f','григорий':'g','харитон':'h'});
-Object.assign(letters,{'я':'e','дж':'g','же':'g','еф':'f','фэ':'f','це':'c','эйч':'h','ха':'h','эй':'a'});
-const digits={'один':'1','два':'2','три':'3','четыре':'4','пять':'5','шесть':'6','семь':'7','восемь':'8'};
-Object.assign(digits,{'one':'1','two':'2','three':'3','four':'4','five':'5','six':'6','seven':'7','eight':'8'});
-function normalize(t){return t.toLowerCase().replace(/[a-z]+/g,w=>digits[w]||w).replace(/[а-яё]+/g,w=>letters[w]||digits[w]||w).replace(/[^a-z0-9а-яё]/g,'');}
-v.onclick=()=>{const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){o.textContent='Используйте диктовку клавиатуры iPhone в поле хода.';p.focus();return;}try{const rec=new R();rec.lang='ru-RU';rec.maxAlternatives=5;rec.onresult=async e=>{const alternatives=Array.from(e.results[0]);p.value='';try{const candidates=alternatives.map(a=>normalize(a.transcript));const response=await fetch('/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({moves:m.value.trim().split(/\\s+/).filter(Boolean),candidates})});const d=await response.json();if(!response.ok)throw Error(d.error);if(d.matches.length===1){p.value=d.matches[0];o.textContent='Проверьте ход перед подтверждением.';}else{o.textContent=d.matches.length?'Несколько допустимых вариантов: '+d.matches.join(', ')+'. Повторите ход.':'Не распознан допустимый ход: '+alternatives[0].transcript+'. Повторите или используйте фонетический алфавит.';}}catch(err){o.textContent=err.message;}};rec.onerror=()=>{o.textContent='Распознавание недоступно. Используйте диктовку клавиатуры.';};rec.start();}catch(e){o.textContent=e.message;}};
-document.getElementById('add').onclick=()=>{const move=normalize(p.value);if(!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move)){o.textContent='Введите ход в формате e2e4';return;}m.value=[m.value.trim(),move].filter(Boolean).join(' ');localStorage.setItem('moves',m.value);p.value='';o.textContent='Ход добавлен: '+move;};
+function coordinateCandidates(input){
+  const files={a:["a","ay","эй","а","ей","анна","alpha","альфа"],b:["b","bee","be","би","бэ","бе","б","борис","bravo"],c:["c","see","sea","си","с","ц","цэ","це","центр","charlie"],d:["d","dee","de","ди","д","дэ","де","дмитрий","delta"],e:["e","ee","е","э","и","я","европа","echo"],f:["f","ef","eff","эф","еф","ф","фэ","фе","фёдор","федор","foxtrot"],g:["g","gee","ji","джи","дж","жи","гэ","ге","г","же","григорий","golf"],h:["h","aitch","haitch","эйч","ейч","аш","х","ха","аш","харитон","hotel"]};
+  const ranks={"1":["1","one","won","один","одна","раз","ван","уан"],"2":["2","two","to","too","два","две","ту"],"3":["3","three","три","фри"],"4":["4","four","for","четыре","четыр","фор"],"5":["5","five","пять","файв"],"6":["6","six","шесть","сикс"],"7":["7","seven","семь","севен"],"8":["8","eight","ate","восемь","эйт"]};
+  const promotion={"q":["q","queen","ферзь"],"r":["r","rook","ладья"],"b":["b","bishop","слон"],"n":["n","knight","конь"]};
+  const text=input.toLowerCase().replace(/[^a-zа-яё0-9]/g,"");
+  if(!text||text.length>100)return [];
+  const cells=[];
+  for(const [f,aliases] of Object.entries(files))for(const alias of aliases)for(const [n,words] of Object.entries(ranks))for(const word of words)cells.push([alias+word,f+n]);
+  const out=new Set();
+  for(const [prefix,from] of cells){
+    if(!text.startsWith(prefix))continue;
+    const tail=text.slice(prefix.length);
+    for(const [suffix,to] of cells){
+      if(!tail.startsWith(suffix)||from===to)continue;
+      const rest=tail.slice(suffix.length);
+      if(!rest)out.add(from+to);
+      else for(const [p,aliases] of Object.entries(promotion))if(aliases.includes(rest))out.add(from+to+p);
+    }
+  }
+  return [...out];
+}
+const lang=document.getElementById('lang');lang.value=localStorage.getItem('voiceLang')||'ru-RU';lang.onchange=()=>localStorage.setItem('voiceLang',lang.value);
+async function resolveCandidates(candidates,history){
+  const response=await fetch('/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({moves:history.trim().split(/\\s+/).filter(Boolean),candidates:[...new Set(candidates)]})});
+  const d=await response.json();if(!response.ok)throw Error(d.error);return d.matches;
+}
+v.onclick=()=>{const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){o.textContent='Используйте диктовку клавиатуры iPhone в поле хода.';p.focus();return;}try{const rec=new R();rec.lang=lang.value;rec.maxAlternatives=10;rec.interimResults=false;v.disabled=true;o.textContent='Произнесите две клетки';p.value='';rec.onend=()=>{v.disabled=false;};rec.onresult=async e=>{const alternatives=Array.from(e.results[0]);const history=m.value;const candidates=alternatives.flatMap(a=>coordinateCandidates(a.transcript));try{const matches=await resolveCandidates(candidates,history);if(m.value!==history)return;if(matches.length===1){p.value=matches[0];o.textContent='Проверьте ход: '+matches[0];}else{o.textContent=matches.length?'Несколько допустимых вариантов: '+matches.join(', ')+'. Введите нужный.':'Нет допустимого хода. Услышано: '+alternatives.map(a=>a.transcript).join(' / ')+'. Введите координаты вручную или повторите.';}}catch(err){o.textContent=err.message;}};rec.onerror=()=>{v.disabled=false;o.textContent='Распознавание недоступно. Используйте диктовку клавиатуры.';};rec.start();}catch(e){v.disabled=false;o.textContent=e.message;}};
+document.getElementById('add').onclick=async()=>{const history=m.value;const candidates=coordinateCandidates(p.value);if(!candidates.length){o.textContent='Введите две клетки A1–H8, например g1f3';return;}try{const matches=await resolveCandidates(candidates,history);if(m.value!==history)return;if(matches.length!==1){o.textContent=matches.length?'Уточните ход: '+matches.join(', '):'Ход невозможен в текущей позиции. Проверьте историю.';return;}m.value=[history.trim(),matches[0]].filter(Boolean).join(' ');localStorage.setItem('moves',m.value);p.value='';o.textContent='Ход добавлен: '+matches[0];}catch(err){o.textContent=err.message;}};
 document.getElementById('undo').onclick=()=>{m.value=m.value.trim().split(/\\s+/).slice(0,-1).join(' ');localStorage.setItem('moves',m.value);o.textContent='Последний ход удалён';};
 document.getElementById('reset').onclick=()=>{m.value='';localStorage.removeItem('moves');o.textContent='';};
 g.onclick=async()=>{g.disabled=true;o.textContent='Анализ позиции…';try{const moves=m.value.trim().split(/\\s+/).filter(Boolean);const r=await fetch('/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({moves})});const d=await r.json();if(!r.ok)throw Error(d.error);o.textContent='Рекомендуемый ход: '+d.move+' ('+d.san+')';localStorage.setItem('moves',m.value);const u=new SpeechSynthesisUtterance('Рекомендуемый ход '+d.move.split('').join(' '));u.lang='ru-RU';speechSynthesis.speak(u);}catch(e){o.textContent=e.message;}finally{g.disabled=false;}};
