@@ -2,6 +2,23 @@ import os, shutil
 import chess, chess.engine
 from flask import Flask, request, jsonify
 app=Flask(__name__)
+import hmac
+from flask import Response
+@app.before_request
+def require_password():
+    password=os.environ.get('APP_PASSWORD','')
+    if not password:
+        return Response('Service not configured',503)
+    auth=request.authorization
+    if not auth or auth.type != 'basic' or auth.username != 'accord' or not hmac.compare_digest((auth.password or '').encode(),password.encode()):
+        return Response('Authentication required',401,{'WWW-Authenticate':'Basic realm="ACCORD Chess AI", charset="UTF-8"','Cache-Control':'no-store'})
+@app.after_request
+def secure_headers(response):
+    response.headers['Cache-Control']='no-store'
+    response.headers['X-Content-Type-Options']='nosniff'
+    return response
+app.config['MAX_CONTENT_LENGTH']=16384
+
 @app.get('/health')
 def health():
     return {'ok':os.path.isfile('/usr/games/stockfish')}
